@@ -1,0 +1,171 @@
+# Fork 专用：只构建未签名 iOS IPA，不依赖任何 telemetry Secret。
+# 与上游 build.yaml 的区别：
+# - 不跑 Android 构建，不需要 EXPO_TOKEN；
+# - 不做 telemetry 预处理（Firebase/Sentry Secret 全部不需要）；
+#   app.config.ts 在 EXPO_PUBLIC_FIREBASE_ANALYTICS_ENABLED != 'true' 时
+#   自动去掉 Firebase 插件；Sentry 无 DSN 时不初始化；
+# - 不检查 Sentry source map 上传报告（SENTRY_DISABLE_AUTO_UPLOAD=true）；
+# - 构建成功后把 IPA 挂到一个 draft release 上，方便直接下载自签。
+name: Build iOS (fork)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-ios.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24.x
+  SENTRY_DISABLE_AUTO_UPLOAD: "true"
+  SENTRY_ALLOW_FAILURE: "true"
+
+jobs:
+  quality:
+    name: Verify source
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run all checks
+        run: npm run check
+
+  build-ios:
+    name: Build unsigned iOS IPA
+    needs: quality
+    runs-on: xcode-27
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Expo prebuild iOS
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          pod install
+
+      - name: Build unsigned iOS app
+        run: |
+          cd ios
+          echo "export NODE_BINARY=$(which node)" > .xcode.env.local
+
+          WORKSPACE_PATH=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          WORKSPACE=$(basename "$WORKSPACE_PATH")
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Found workspace: $WORKSPACE, scheme: $SCHEME"
+
+          set +e
+          xcodebuild -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$GITHUB_WORKSPACE/build" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            clean build > xcodebuild.log 2>&1
+
+          EXIT_CODE=$?
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "xcodebuild failed with exit code $EXIT_CODE"
+            grep -i -E "error:|failed:|fatal:" xcodebuild.log | head -n 50
+            tail -n 100 xcodebuild.log
+            exit "$EXIT_CODE"
+          fi
+          echo "xcodebuild succeeded."
+
+      - name: Package unsigned IPA
+        id: ios-artifact
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          IPA_NAME="zhihu-adh1cu-v${APP_VERSION}-unsigned.ipa"
+          ARTIFACT_DIR="${RUNNER_TEMP}/ipa-build"
+          APP_PATH=$(find build -name "*.app" | head -n 1)
+
+          if [ -z "$APP_PATH" ]; then
+            echo "No compiled .app was found"
+            exit 1
+          fi
+
+          mkdir -p "${ARTIFACT_DIR}/Payload"
+          cp -R "$APP_PATH" "${ARTIFACT_DIR}/Payload/"
+          python3 scripts/strip-ios-app.py "${ARTIFACT_DIR}/Payload/$(basename "$APP_PATH")"
+          cd "$ARTIFACT_DIR"
+          zip -r "$IPA_NAME" Payload
+          echo "path=${ARTIFACT_DIR}/${IPA_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: ${{ steps.ios-artifact.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Attach IPA to draft release
+    needs: build-ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "0.10.1")
+          TAG="adh1cu-ios-${{ github.run_number }}"
+          IPA_PATH=$(find dist -maxdepth 1 -type f -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_PATH" ]; then
+            echo "No IPA found in dist"
+            exit 1
+          fi
+          gh release create "$TAG" "$IPA_PATH" \
+            --title "$TAG (zhihu-adh1cu v${APP_VERSION} unsigned IPA)" \
+            --target "$GITHUB_SHA" \
+            --notes "Fork build: unsigned iOS IPA, self-sign with your own certificate to install. Built from $GITHUB_SHA." \
+            --draft
