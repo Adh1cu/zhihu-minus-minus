@@ -71,11 +71,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Patch ExpoModulesJSI tools version for Xcode 16.4
-        run: |
-          sed -i '' 's|// swift-tools-version: 6.2|// swift-tools-version: 6.1|' node_modules/expo-modules-jsi/apple/Package.swift
-          head -n 1 node_modules/expo-modules-jsi/apple/Package.swift
-
       - name: Expo prebuild iOS
         run: npx expo prebuild --platform ios --no-install
 
@@ -83,16 +78,6 @@ jobs:
         run: |
           cd ios
           pod install
-      - name: Install Swift 6.2 toolchain
-        run: |
-          curl -fsSL -o /tmp/swift-6.2.pkg "https://download.swift.org/swift-6.2-release/xcode/swift-6.2-RELEASE/swift-6.2-RELEASE-osx.pkg"
-          sudo installer -pkg /tmp/swift-6.2.pkg -target /
-          TOOLCHAIN_DIR=$(ls -td /Library/Developer/Toolchains/*.xctoolchain | head -n 1)
-          echo "Installed toolchain: $TOOLCHAIN_DIR"
-          TOOLCHAIN_ID=$(defaults read "$TOOLCHAIN_DIR/Info.plist" CFBundleIdentifier)
-          echo "TOOLCHAINS=$TOOLCHAIN_ID" >> "$GITHUB_ENV"
-          echo "Using TOOLCHAINS=$TOOLCHAIN_ID"
-          TOOLCHAINS="$TOOLCHAIN_ID" swift --version
       - name: Build unsigned iOS app
         run: |
           cd ios
