@@ -71,6 +71,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+            - name: Patch ExpoModulesJSI tools version for Xcode 16.4
+        run: |
+          sed -i '' 's|// swift-tools-version: 6.2|// swift-tools-version: 6.1|' node_modules/expo-modules-jsi/apple/Package.swift
+          head -n 1 node_modules/expo-modules-jsi/apple/Package.swift
+
       - name: Expo prebuild iOS
         run: npx expo prebuild --platform ios --no-install
 
