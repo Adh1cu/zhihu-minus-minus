@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "知乎--",
+    "name": "知乎",
     "slug": "ZhihuMinusMinus",
     "version": "0.10.1",
     "orientation": "default",
@@ -11,7 +11,7 @@
       "scheme": "zhihu",
       "icon": "./src/assets/images/app-icons/default.png",
       "supportsTablet": true,
-      "bundleIdentifier": "com.huamurui.ZhihuMinusMinus",
+      "bundleIdentifier": "com.adh1cu.zhihu",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "zh-Hans",
         "CFBundleLocalizations": ["zh-Hans"],
@@ -27,7 +27,7 @@
         "monochromeImage": "./src/assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": true,
-      "package": "com.huamu013.ZhihuMinusMinus",
+      "package": "com.adh1cu.zhihu",
       "permissions": ["REQUEST_INSTALL_PACKAGES"],
       "intentFilters": [
         {
