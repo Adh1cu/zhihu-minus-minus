@@ -113,8 +113,7 @@ jobs:
                                                               sed -n "${RESOLVE_LINE},$((RESOLVE_LINE + 80))p" xcodebuild.log
                                                                           fi
                                                                                       echo "--- tail ---"
-            tail -n 100 xcodebuild.log
-            
+            tail -n 100 xcodebuild.log            
             exit "$EXIT_CODE"
           fi
           echo "xcodebuild succeeded."
