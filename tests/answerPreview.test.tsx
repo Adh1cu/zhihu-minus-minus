@@ -38,6 +38,7 @@ import {
   seedAnswerPreviewEntry,
 } from '../src/utils/answerPreviewEntry';
 import { refreshInfiniteQuery } from '../src/utils/query';
+import { getZhihuErrorMessage } from '../src/utils/zhihuError';
 
 jest.mock('../src/api/client', () => ({
   __esModule: true,
@@ -222,6 +223,29 @@ test('preview collection metadata preserves false and zero without inventing mis
   if (unknown.type !== 'answer') throw new Error('Expected answer');
   expect(unknown.relationship.is_favorited).toBeUndefined();
   expect(unknown.favlists_count).toBeUndefined();
+});
+
+test('normalizes explicit author and followee filter exemptions in preview answers', () => {
+  const page = normalizeZhihuAnswerPreviewPage(
+    response([
+      {
+        ...answer('followed'),
+        author: { is_following: true },
+        relationship: { upvoted_followee_ids: ['synthetic-followee'] },
+      },
+      {
+        ...answer('unfollowed'),
+        author: { is_following: 'true' },
+        relationship: { upvoted_followee_ids: 'synthetic-followee' },
+      },
+    ]),
+  );
+  expect(page.data[0]).toMatchObject({
+    isFollowingAuthor: true,
+    upvotedByFollowee: true,
+  });
+  expect(page.data[1]).not.toHaveProperty('isFollowingAuthor');
+  expect(page.data[1]).not.toHaveProperty('upvotedByFollowee');
 });
 
 test('retains plural label metadata across structured and clicked plain answer previews', () => {
@@ -1295,6 +1319,9 @@ test('keeps clicked plain text first without extra requests and safely falls bac
       '回答正文返回结构无效',
     ),
   );
+  expect(getZhihuErrorMessage(host.result.current.selectedError)).toBe(
+    '回答正文返回结构无效',
+  );
   expect(host.result.current.selectedAnswer?.id).toBe('selected-answer');
   wrongId = false;
   deferSelected = true;
@@ -1341,4 +1368,24 @@ test('keeps clicked plain text first without extra requests and safely falls bac
   expect(selectedRequests).toBe(countBeforeCanonical);
   await canonical.unmount();
   client.clear();
+});
+
+test('preview failures keep a specific reason instead of the generic fallback', () => {
+  const messageFor = (value: unknown) => {
+    try {
+      normalizeZhihuAnswerPreviewPage(value);
+    } catch (caught) {
+      return getZhihuErrorMessage(caught);
+    }
+    throw new Error('expected the page to be rejected');
+  };
+  // Ad-block plugins answer /next-render?id=…&type=answer with this body.
+  expect(messageFor({})).toBe(
+    '回答列表返回了空内容，可能被代理或去广告规则拦截',
+  );
+  expect(messageFor({ data: null, paging: { is_end: true } })).toBe(
+    '回答预览返回结构无效',
+  );
+  expect(messageFor({ data: [], paging: {} })).toBe('回答预览返回结构无效');
+  expect(messageFor('<html></html>')).toBe('回答预览返回结构无效');
 });

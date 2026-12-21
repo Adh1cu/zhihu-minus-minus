@@ -101,7 +101,7 @@ SDK 58 的原生模板已经提供 Scene 生命周期，直接由 Expo 管理 Ap
 
 Firebase 26 继续通过 CocoaPods 链接，`withIosFirebaseCocoaPods` 保留禁用 Firebase SPM 的配置，并把 Pods 最低部署版本统一提升到 16.4。[Firebase app 补丁](../patches/@react-native-firebase+app+26.4.0.patch) 回植上游 Scene 模板锚点适配，让初始化注入 SDK 58 的 AppDelegate。开启 telemetry 时需确认 Firebase 初始化只执行一次；分别检查开启和关闭 telemetry 的干净 iOS prebuild，不复用已迁移的 `ios/` 代替验证。
 
-iOS 原生 tab 自动收起使用 [Screens 补丁](../patches/react-native-screens+4.30.0.patch)，按祖先裁切后的可见面积选择当前竖向列表，忽略隐藏、禁用及横向滚动容器。首页左右切页时监听外层横向容器的几何变化，主动更新 UIKit 底边滚动绑定；Fabric 惰性挂载、布局和返回页面也会刷新，离页移除监听。不能缓存首次找到的列表，否则已访问的离屏页仍可能控制 tab 收起。`bash scripts/test-ios-tab-scroll-binding.sh` 在临时 iOS 模拟器中直接测试生产 finder/tracker 的 UIKit 行为，退出时删除测试模拟器。仍需在原生应用中检查首次打开各列表、连续左右滑动、取消半途切页、切换底部 tab 和从详情返回后的收起/展开。
+iOS 原生 tab 自动收起使用 [Screens 补丁](../patches/react-native-screens+4.31.0.patch)，按祖先裁切后的可见面积选择当前竖向列表，忽略隐藏、禁用及横向滚动容器。首页左右切页时监听外层横向容器的几何变化，主动更新 UIKit 底边滚动绑定；Fabric 惰性挂载、布局和返回页面也会刷新，离页移除监听。不能缓存首次找到的列表，否则已访问的离屏页仍可能控制 tab 收起。`bash scripts/test-ios-tab-scroll-binding.sh` 在临时 iOS 模拟器中直接测试生产 finder/tracker 的 UIKit 行为，退出时删除测试模拟器。仍需在原生应用中检查首次打开各列表、连续左右滑动、取消半途切页、切换底部 tab 和从详情返回后的收起/展开。
 
 #### iOS 外链验证
 
@@ -128,6 +128,18 @@ Web 适合检查路由和不依赖原生模块的页面，不代表 Android/iOS 
 富文本空段保留数量：每组连续空段的首个压窄并移除段距，其余保留正文行高和段后间距。合成样本 `src/features/rich-content/fixtures/cases/empty-paragraph-spacing-001.json` 覆盖首尾、连续空段、普通正文和图片两侧；正文中的多个 `<br>` 不合并。双端原生模块增加了精确空行度量与复制锚点过滤，需要重新 prebuild、编译并安装 Development Build 后再检查，单独重启 Metro 不会更新原生代码。
 
 相关验证命令为 `npm test -- src/features/rich-content/tests --runInBand`、`npm run analyze:rich-content`、`npm run check`，以及原生模块 README 中的 Android JVM/iOS 模型检查。平台验收应查看单个/多个空段、图片间单空段、引用和列表、字体缩放，以及跨空段复制时空行数量与正文字符是否保留；同时切换到 WebView 对照。
+
+### 用 Xcode 重签并安装 Release IPA
+
+在 macOS 上用 Xcode 登录 Apple 账号，确保钥匙串中已有对应团队的 Apple Development 证书和私钥。连接并解锁已配对的 iPhone，开启开发者模式。只对可信的本项目未签名 IPA 运行以下命令。
+
+```bash
+./scripts/sign-ios-ipa.sh ~/Downloads/zhihu-minus-minus-v0.10.2-unsigned.ipa
+```
+
+按提示选择组织、证书和设备，输入个人 Bundle ID 或回车使用团队默认值。更新时沿用相同团队和 Bundle ID。脚本构建临时空工程获取开发描述文件，Xcode 可能向 Apple 注册设备和 App ID。脚本会重签内嵌框架及主应用，在输入文件旁生成 `-signed.ipa` 并安装。可在输入路径后指定新的输出路径，已有文件不会被覆盖。
+
+在输入路径前加 `--sign-only` 可跳过安装，仍需选择可用真机。签名包含开发描述文件，请勿公开发布。脚本不支持含扩展或需要额外权限的应用。
 
 ## 什么时候需要重新 prebuild
 
@@ -256,6 +268,8 @@ npm run check
 - 回答、文章、想法和评论：分别验证首次失败、分页失败、排序切换、多行输入和图片输入栏。文章与想法的根评论、回复统一使用 Comment V5 发布接口，分别验证文字和图片评论发布成功后刷新列表、失败后保留草稿。评论列表和回复详情共用 `useCommentKeyboardLayout`，按页面底边与键盘顶边的实际重叠量定位输入栏，弹起时保持 12px 间距，收起后恢复设备底部安全区。Android 在 edge-to-edge 根视图中使用 `measure` 的 `pageY`，不能直接把已扣系统导航栏的键盘 `height` 当作上移量，也不能重复补偿窗口已经缩小的部分；`keyboardDidShow` 后立即定位。iOS 使用窗口坐标测量，并跟随键盘事件时长和 frame 变化。回归见 `commentKeyboardLayout`；真机需覆盖 Android 手势/三键导航、窗口缩放、有/无底部安全区、多行输入与图片附件，以及 iOS 键盘弹起、收起和高度切换。评论提交期间不得重复发送或清空新编辑；移除图片、重新选择同图及离页后，旧上传结果不得回填。想法多选投票应遵守选择上限、一次提交完整选项，提交及刷新期间不可重复发送。
 - 问题与回答顶部：问题页接近折叠边界时渐显标题。回答详情常驻返回和更多两个圆形按钮。顺着正文往下读时，两颗按钮之间留空；越过正文题头后往回滚动，紧凑问题标题、作者头像和姓名逐渐出现。继续向下阅读或回到原题头附近，紧凑信息逐渐收起。顶部更多操作关联问题，载入问题 ID 后可用；正文底栏更多操作当前回答。横向切页按回答 ID 直接恢复展开/折叠及渐显进度，取消横滑、列表重排、离屏页滚动及旧回调不得污染当前页，切换问题或排序时清空本次导航状态。长回答的右侧滚动条在越过顶部或底部时贴着对应边缘缩短，回到范围内恢复原长。iOS 跟随原生回弹，Android 在原生偏移停在边界时根据手指继续拖动的距离压缩，松手后复原。检查短文隐藏、正文双击和长按、横向切页，以及旋转或调整字号后的滑块比例与导航间距；重新打开内容时应从顶部开始且不出现恢复提示。回归见 `answer-pager-transition`、`detailNavigationHeader`、`detailHeaderAppearance`、`readingProgress`、`readingProgressDisabled`、`scrollIndicator` 和 `readingScrollViewport`。
 - 回答相邻预加载：前台回答详情立即预取前后各一条完整回答。数据就绪后提前挂载正文，使用原生渐进排版的长图文只预热首批，聚焦后继续追加。预加载本身不触发收藏查询或阅读进度恢复。切页时保留提升为当前页或仍在相邻窗口中的请求，只取消离开窗口且没有活跃查询的请求。未阅读的预热正文移出窗口后卸载，再次进入需重新确认原生布局就绪。列表异步插入或重排时按回答 ID 保持当前页。Pager 10 在原生挂载事务结束后定位，并按 React child ID 保留页面身份，Fabric 重排后将子视图重新挂回既有容器。[项目的 Android 补丁](../patches/react-native-pager-view+10.0.3.patch) 跳过零宽高的首次测量，在手势开始、页面重置或销毁时取消待执行的定位命令。JS 仍保留有效布局与位置事件补偿，旧列表回调不得改变当前焦点，新手势接管后停止补偿。真机需检查慢网下提前请求、请求未完成时快速左右切换、推荐入口首屏列表晚到、列表追加/重排，以及首次回答长按、选区拖柄、双击和返回后再进入；回归见 `answerPrefetchResources`、`answerNeighborRendering` 和 `answer-pager-transition`。
+- Android 回答详情的 `nativeID="answer-detail-pager"` 与 Pager 补丁配套。手势库会先于 Pager 探测正文是否拦截触摸，故由 Gesture Handler 补丁在探测前结束带有 `testID="answer-paged-scroll"` 的前台单栏正文惯性，若手动翻页仍在吸附则先完成到目标页，沿用原有方向判定。真机复验时，在长回答中快速纵滑，松手后趁正文仍在移动立即横滑；再趁翻页尚未停稳立即纵滑。两次都应第一划生效，且页头与正文一致。另检查轻触刹车不会打开链接、慢拖取消翻页、连续横翻和双栏禁用翻页。
+- 已知问题（iOS 单栏回答详情）：打开可左右切换的长回答，快速纵滑后松手，趁正文仍在滚动立即轻轻横滑。第一划有时无法切换回答，短正文较难复现。横翻尚未停稳时立即纵滑也可能不灵敏。曾尝试提前停止正文惯性、按目标页结束吸附、让正文等待起滑方向判定，均未稳定解决，已撤回这些改动，保留系统默认行为。根因尚未确认。后续排查可在真机对照长短回答，记录新触摸开始时正文和分页容器的减速状态、手势识别状态及变化顺序。
 - 复核零宽首挂补丁时，用三个稳定 key 的子页、`initialPage={0}` 及宽度为 0 的宿主挂载，再展开同一个 Pager。未打补丁的 10.0.3 在 Android 16 上会先报告索引 2，展开后显示并响应第三页；保留保护后首个事件、可见页和触摸目标均为第一页。[上游问题 #1191](https://github.com/callstack/react-native-pager-view/issues/1191)
 - Android 亮暗切换会触发 `forceLayout()`。Pager 10 在 React 父容器内按当前尺寸完成 Compose 请求的布局，让页面继续重绘。真机复验时，在首页预先打开两个相邻分区，慢拖并松手，观察卡片是否随手指移动、松手后是否平滑到位。保持应用进程，分别在应用“外观与阅读”中切换浅色和深色、在“系统”模式下切换 Android 系统外观，每次回到同一对分区重复横滑。采集帧数据时同时对照内容位移，窗口持续出帧时内容仍可能停住再跳到终点。[上游修复 #1197](https://github.com/callstack/react-native-pager-view/pull/1197)
 - 阅读反馈协议：`src/api/zhihu/lastRead.ts` 使用 Web `POST https://www.zhihu.com/lastread/touch`，以 FormData 的 `items` 字段批量发送 `[类型, 字符串 ID, 动作]`；multipart boundary 由运行时生成。`touchAnswersRead` 发送回答 `touch`，`readContents` 发送问题/回答 `read`，均去除空 ID 和重复条目，保留大整数 ID 字符串。仅登录会话发送，旧会话请求不能转发到新账号；40352 验证失败不弹出全局验证码。此反馈独立于浏览历史、本地曝光去重和可选 telemetry 开关，不接入知乎分析埋点，也不承诺服务端去重。
@@ -326,7 +340,10 @@ xcrun simctl openurl booted 'zhihu--:///dev/rich-content/prototype?caseId=attach
 - RN 普通和 Animated 图片统一通过 `src/utils/imageSource.ts` 的 `getCachedImageSource` 创建 source。HTTP(S) 使用 `cache: 'force-cache'`，用于优先复用已有原生缓存，缓存未命中时仍可加载；升级 RN 后仍需检查双端缓存行为。按完整 URL（含版本参数、尺寸及主机）区分图片，不按账号或页面另存副本，也不定时清空或主动刷新；同 URL 的服务器原地替换不会主动校准。JS source 索引最多 512 条，灯箱另保存最多 256 条成功加载的原始尺寸，并关闭库的主动预加载，重新打开已有尺寸的图片不再调用 `getSize`。这两个索引只存元数据；图片字节仍由 RN 原生缓存管理和淘汰，未新增自建磁盘图片库或统一 MB 上限。WebView、SVG 和原生行内附件仍使用各自加载链路。回归见 `imageSource`、`imagePreviewModal` 和富文本测试；同页重复头像、重新进页、重启、离线命中及系统淘汰后的请求次数仍须 Android/iOS 真机验证。
 - 登录态主存于应用沙箱的 `auth-storage.json`，用于容纳多账号 Cookie；旧版本的 SecureStore Cookie 只在首次缺少文件时用于兼容导入。主文件与当前备份使用 AES-GCM，密钥另存 SecureStore，原子读取负责 Android `.bak` 恢复；旧明文与旧 store 均保留兼容迁移，详见 [账号保存与恢复](./AUTH_STORAGE.md)。
 - 设置和 telemetry 开关使用 SecureStore；内容阅读进度的记录与恢复目前由 `src/constants/readingProgress.ts` 中的 `ENABLE_READING_PROGRESS = false` 统一停用，回答、文章、日报和想法均不恢复历史位置或保存新进度，也不读取或迁移旧记录。页面尺寸测量与回答滚动条继续工作。已有阅读进度数据保留，持久格式仍为最多 100 条的双快照文件，迁移逻辑保留且仅在启用后运行，两个快照提交后才清理旧 SecureStore。推荐流缓存、曝光与创作草稿使用 Expo SQLite；缓存 24 小时过期、曝光 30 天保留并定期限量，草稿规则见 [发布编辑器](../src/features/publishing/README.md)。
-- 内容过滤仅作用于推荐流，总开关默认开启；质量过滤（含赞同数阈值，`filterEnableQuality`）和带推广标记的内容（`filterBlockLabeled`）默认关闭，其他广告/营销规则沿用各自默认值。首次使用、重置设置及旧数据缺失这两项时均采用关闭值，升级保留已保存的总开关和各项选择；持久字段与格式不变。设置 v17 新增 `filterRegexPatterns`，迁移与更新时移除空白、重复、非法或不受支持的规则；新规则默认留空，修改其他设置或保存归一后相同的规则时保留数组引用，避免重复过滤和重编译。`src/utils/feedRegex.ts` 使用已有 htmlparser2 提取完整正文纯文本，只读取 Pin 的文字段落，忽略摘要、截断正文与纯媒体内容。关注豁免先于广告、正则与质量规则；正则与质量开关独立，折叠/隐藏和设置页统计共用 `evaluateFeedItem`。相关回归运行 `npm test -- tests/feedFilter.test.ts tests/FeedRegexSettings.test.tsx tests/settings-renderer-migration.test.ts --runInBand`。
+- 本地内容过滤默认开启，设置 v27 的 `filterScope` 默认是 `recommend`（界面显示「仅首页」）。迁移保留合法值，缺失或非法值回退到 `recommend`。选择 `all`（「全部」）后，首页关注、话题、问题回答、回答预览和搜索结果也使用推广与营销规则及自定义正则。赞同数等内容质量阈值只用于首页推荐。关注作者和关注者赞过的豁免先于各规则。命中项可以隐藏，也可以按连续命中项合并折叠并点击展开。
+- 各列表只用已有响应的过滤信号。推荐和关注读取正文、盐选、推广及作者标记，话题和问题回答读取正文及可用的作者和回答标记。话题和搜索缺少正文时可使用摘要，搜索只过滤内容结果，用户结果照常显示。回答预览保留用户点开的首条回答，后续回答（含跨问题接续）使用列表响应里的结构化分段、卡片类型和链接。多数回答在列表响应中已带完整正文（内层 `is_end=true`），少数长回答会分页返回；仅出现在展开后续取正文中的信号可能漏判，续页到达时正在读的内容保持原状。
+- 回答预览的 `filterBlockInsertedAnswer` 默认关闭，设置 v27 迁移保留布尔值，缺失或非法值回退为关闭。打开开关并选择「全部」后，按过滤前的回答顺序查找夹在同一问题回答之间的单条其他问题回答。比较时跳过登录提示等非回答项，优先用问题 ID，缺少 ID 时用标题。身份未知的回答无法参与匹配。连续多条跨题回答、缺少邻居的首尾项、用户点开的回答和已展开正文的回答均不命中。列表下一页补齐后邻居时会重新判定，已露出但尚未展开正文的回答可能随之折叠或隐藏。
+- `src/utils/feedFilter.ts` 集中判定各列表的信号，推荐流统计使用同一套规则。`src/utils/feedRegex.ts` 使用 htmlparser2 提取 HTML 纯文本，对想法只读取文字段，对结构化正文读取段落、标题和列表项。推荐流仍只匹配完整正文，显式标记为截断的正文跳过正则。`filterRegexPatterns` 默认留空，迁移与更新移除空白、重复、非法或不受支持的规则，归一后相同的规则保留数组引用。质量过滤和带推广标记的内容默认关闭。相关回归见 `feedFilter`、`contentListFilter`、`answerPreviewList`、`searchScreen`、`FeedRegexSettings` 和 `settings-renderer-migration`。
 - 推荐流解析集中在 `src/utils/recommendFeed.ts`；Feed 外层 `promotion_extra` 的 JSON 字符串或对象中，只有明确的 `is_card === true` 才归一为 `isAdPromotion`，由现有“知乎广告平台推广”开关过滤，独立于 `target.is_labeled` 和正文广告链接。空值、损坏 JSON 和不带明确标记的结构不据此过滤；本地缓存只新增可选布尔信号，不保存投放参数或追踪 URL。旧缓存缺失该信号时仍可读取，需要刷新推荐流重新取得标记。回归见 `recommendFeedPromotion` 和 `feedFilter`。
 - 自定义正则采用纯 JavaScript [RE2JS](https://github.com/le0pard/re2js) 的有限状态匹配引擎，使用 RE2 语法与 `DOTALL`，内建 Unicode 码点匹配。默认不支持前后查找或反向引用，不调用宽松的 JS 正则转换器，也不回退执行原生 `RegExp`。例如 `^.{0,50}$` 和 `广告\s*推广` 可继续使用；Unicode 转义使用实际字符或 `\x{...}`，属性类使用 RE2 的 `\p{Han}` 等语法。
 - 资源边界集中在 `FEED_REGEX_LIMITS`：最多 20 条规则，单条源长度最多 256，编辑器输入最多 16384；编译后超过 4096 条指令的规则不接受。HTML 最多 262144、纯文本最多 65536、Pin 最多 2048 段（字符串长度限额以 UTF-16 码元计）；超限正文跳过，不能截断后匹配。表达式按规则数组身份缓存，用 `matcher(text).find()` 请求匹配边界并搜索任意位置，命中即停止，不切换为 `test()` / `RE2Set.match()`；RE2JS 已升级到 2.9.0，原有 Unicode 与病态表达式测试用于检查升级后的匹配行为和资源边界。正文按不可变 FeedItem 身份缓存。复杂嵌套重复不再走指数回溯，但长文本与复杂规则仍有处理开销，不能把这些准入限制当作实际内存或耗时的硬上限。可用性测试用带超时的子进程执行实际 helper，覆盖病态嵌套重复和大量不同 Unicode 字符；升级 RE2JS 时必须复核匹配路径并重跑测试。

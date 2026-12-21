@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { FlashList } from '@shopify/flash-list';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigation, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import type { NativeStackNavigationOptions } from 'expo-router/native-stack';
+import { useCallback, useContext, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { hasAuthenticationCookie } from '@/api/client';
 import {
@@ -14,6 +15,7 @@ import {
 import { BouncyButton } from '@/components/BouncyButton';
 import { CollectionEditorForm } from '@/components/CollectionEditorForm';
 import { MoreActionsButton } from '@/components/MoreActionsButton';
+import { collectionAddItem } from '@/components/navigation/ProfileStackActions';
 import { ActionSheet } from '@/components/overlays/ActionSheet';
 import { BottomSheet } from '@/components/overlays/BottomSheet';
 import { QueryErrorView } from '@/components/QueryErrorView';
@@ -21,6 +23,7 @@ import { useIsLiquidGlassActive } from '@/components/surfaces/FloatingSurface';
 import { Text, useThemeColor, View } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
 import Colors from '@/constants/Colors';
+import { NativeGlassStackContext } from '@/features/adaptive-layout/NativeBackProvider';
 import { useRefreshAction } from '@/hooks/useRefreshAction';
 import { useZhihuInfiniteQuery } from '@/hooks/useZhihuInfiniteQuery';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -32,6 +35,7 @@ type CollectionItem = ZhihuCollectionSummary;
 
 export default function MyCollectionsScreen() {
   const colorScheme = useColorScheme();
+  const nativeActions = useContext(NativeGlassStackContext);
   const useGlass = useIsLiquidGlassActive();
   const router = useRouter();
   const navigation = useNavigation();
@@ -40,9 +44,7 @@ export default function MyCollectionsScreen() {
   const cookies = useAuthStore((state) => state.cookies);
   const isAuthenticated = hasAuthenticationCookie(cookies);
   const primaryColor = useThemeColor({}, 'primary');
-  const dangerColor = useThemeColor({}, 'danger');
-  const onDanger = useThemeColor({}, 'onDanger');
-  const backgroundColor = useThemeColor({}, 'background');
+  const secondaryColor = useThemeColor({}, 'textSecondary');
   const borderColor = Colors[colorScheme].border;
   const [modalVisible, setModalVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<CollectionItem | null>(null);
@@ -141,21 +143,27 @@ export default function MyCollectionsScreen() {
     [isAuthenticated, isSaving, router],
   );
 
-  useEffect(() => {
-    navigation.setOptions({
+  useLayoutEffect(() => {
+    const options: NativeStackNavigationOptions = {
       title: '我的收藏夹',
-      headerRight: () => (
-        <BouncyButton
-          className="p-2 rounded-full"
-          onPress={() => openModal()}
-          disabled={isSaving}
-          style={{ marginRight: useGlass ? 0 : 15 }}
-        >
-          <Ionicons name="add" size={28} color={primaryColor} />
-        </BouncyButton>
-      ),
-    });
-  }, [isSaving, navigation, openModal, primaryColor, useGlass]);
+      unstable_headerRightItems: nativeActions
+        ? () => [collectionAddItem(isSaving ? undefined : () => openModal())]
+        : undefined,
+      headerRight: nativeActions
+        ? undefined
+        : () => (
+            <BouncyButton
+              className="p-2 rounded-full"
+              onPress={() => openModal()}
+              disabled={isSaving}
+              style={{ marginRight: useGlass ? 0 : 15 }}
+            >
+              <Ionicons name="add" size={28} color={primaryColor} />
+            </BouncyButton>
+          ),
+    };
+    navigation.setOptions(options);
+  }, [nativeActions, isSaving, navigation, openModal, primaryColor, useGlass]);
   const closeModal = () => {
     setModalVisible(false);
     setEditingItem(null);
@@ -207,23 +215,7 @@ export default function MyCollectionsScreen() {
         className="w-12 h-12 rounded-lg justify-center items-center relative"
         style={{ backgroundColor: 'rgba(0,132,255,0.05)' }}
       >
-        <Ionicons
-          name={item.is_public ? 'folder' : 'folder-outline'}
-          size={24}
-          color={primaryColor}
-        />
-        {!item.is_public && (
-          <View
-            className="absolute -right-0.5 -bottom-0.5 rounded-md p-0.5"
-            style={{
-              backgroundColor: dangerColor,
-              borderWidth: 1,
-              borderColor: backgroundColor,
-            }}
-          >
-            <Ionicons name="lock-closed" size={10} color={onDanger} />
-          </View>
-        )}
+        <Ionicons name="folder" size={24} color={primaryColor} />
       </View>
       <View className="ml-[15px] flex-1">
         <Text className="text-base font-bold">{item.title}</Text>
@@ -236,9 +228,25 @@ export default function MyCollectionsScreen() {
             {item.description}
           </Text>
         ) : null}
-        <Text type="secondary" className="text-xs mt-1 opacity-60">
-          {item.answer_count || 0} 内容 · {item.follower_count || 0} 关注
-        </Text>
+        <View className="flex-row items-center mt-1 opacity-60">
+          {!item.is_public && (
+            <>
+              {/* 私密是普通状态，用次要色小锁标注，不用警示色。 */}
+              <Ionicons
+                name="lock-closed"
+                size={11}
+                color={secondaryColor}
+                accessibilityLabel="私密"
+              />
+              <Text type="secondary" className="text-xs ml-0.5">
+                私密 ·{' '}
+              </Text>
+            </>
+          )}
+          <Text type="secondary" className="text-xs">
+            {item.answer_count || 0} 内容 · {item.follower_count || 0} 关注
+          </Text>
+        </View>
       </View>
       <MoreActionsButton
         onPress={() => setActionItem(item)}

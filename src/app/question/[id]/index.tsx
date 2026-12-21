@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { CanceledError } from 'axios';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert } from 'react-native';
@@ -32,6 +32,7 @@ import {
   type ZhihuQuestionDetail,
 } from '@/api/zhihu/question';
 import { BouncyButton } from '@/components/BouncyButton';
+import { CollapsedContentRow } from '@/components/CollapsedContentRow';
 import { CollectionButton } from '@/components/CollectionButton';
 import { CommentBubbleIcon } from '@/components/CommentBubbleIcon';
 import { ContentActionButton } from '@/components/ContentActionButton';
@@ -49,14 +50,18 @@ import {
   QUESTION_DETAIL_TEXT_STYLE,
   QuestionDetailContent,
   QuestionDetailSummary,
+  useShortQuestionDetail,
 } from '@/components/QuestionDetailContent';
 import { ShareMenu } from '@/components/ShareMenu';
 import { StableAvatar } from '@/components/StableAvatar';
 import { Text, useThemeColor, View } from '@/components/Themed';
 import { useColorScheme } from '@/components/useColorScheme';
+import { usePaneSelection } from '@/features/adaptive-layout/reading';
 import { TitleTransitionTarget } from '@/features/adaptive-layout/TitleTransition';
 import { usePaneRouter as useRouter } from '@/features/adaptive-layout/usePaneRouter';
 import { RICH_CONTENT_STALE_TIME } from '@/features/rich-content';
+import { useCollapseScrollAnchor } from '@/hooks/useCollapseScrollAnchor';
+import { useContentListFilter } from '@/hooks/useContentListFilter';
 import { useDetailHeaderState } from '@/hooks/useDetailHeaderState';
 import { useGestureScrollView } from '@/hooks/useGestureScrollView';
 import { useOptimisticToggle } from '@/hooks/useOptimisticToggle';
@@ -67,6 +72,8 @@ import { useCollectionStore } from '@/store/useCollectionStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { seedAnswerPreviewEntry } from '@/utils/answerPreviewEntry';
 import { seedAnswerDetailFromList } from '@/utils/contentCache';
+import { getTargetFilterSignals } from '@/utils/contentFilterSignals';
+import { type FilteredListItem, isCollapsedGroup } from '@/utils/feedFilter';
 import { formatCount } from '@/utils/formatCount';
 import { seedGuestAnswerFromList } from '@/utils/guestAnswer';
 import { refreshInfiniteQuery } from '@/utils/query';
@@ -102,6 +109,8 @@ const QuestionAnswerCard = React.memo(function QuestionAnswerCard({
   const queryClient = useQueryClient();
   const secondaryColor = useThemeColor({}, 'textSecondary');
   const surface = useContentCardSurface({ radius: 12, gap: 10 });
+  const selected = usePaneSelection('answers', item.id);
+  const selectionColor = useThemeColor({}, 'primaryTransparent');
   const followMutation = useOptimisticToggle<
     InfiniteData<QuestionAnswersResponse, number | string>
   >({
@@ -167,7 +176,10 @@ const QuestionAnswerCard = React.memo(function QuestionAnswerCard({
   };
 
   return (
-    <View style={surface} className="p-4 pb-2 mx-1.5">
+    <View
+      style={[surface, selected && { backgroundColor: selectionColor }]}
+      className="p-4 pb-2 mx-1.5"
+    >
       <View className="flex-row items-center mb-2 bg-transparent">
         <BouncyButton
           accessibilityRole="button"
@@ -217,6 +229,7 @@ const QuestionAnswerCard = React.memo(function QuestionAnswerCard({
       <BouncyButton
         accessibilityRole="button"
         accessibilityLabel={`阅读 ${item.author.name} 的回答`}
+        accessibilityState={selected ? { selected: true } : undefined}
         onPress={openAnswer}
         className="py-1"
       >
@@ -343,7 +356,16 @@ export default function QuestionDetail() {
     ]);
   };
 
-  const flashListRef = useRef<FlashListRef<AnswerDetail>>(null);
+  const flashListRef =
+    useRef<FlashListRef<FilteredListItem<AnswerDetail>>>(null);
+  const detailCollapse = useCollapseScrollAnchor({
+    getOffset: useCallback(() => scrollY.value, [scrollY]),
+    scrollToOffset: useCallback(
+      (offset: number) =>
+        flashListRef.current?.scrollToOffset({ offset, animated: false }),
+      [],
+    ),
+  });
   const {
     data: answersData,
     fetchNextPage,
@@ -380,13 +402,28 @@ export default function QuestionDetail() {
     },
   });
 
+  const { filterItems, collapsedRowProps, resetCollapsed } =
+    useContentListFilter(
+      'question',
+      JSON.stringify([id, sortBy, sessionVersion]),
+    );
+
   const handleRefresh = useCallback(() => {
+    resetCollapsed();
     return refreshInfiniteQuery(
       queryClient,
       ['question-answers', id, sortBy, isAuthenticated, sessionVersion],
       refetch,
     );
-  }, [queryClient, id, sortBy, isAuthenticated, sessionVersion, refetch]);
+  }, [
+    queryClient,
+    id,
+    sortBy,
+    isAuthenticated,
+    sessionVersion,
+    refetch,
+    resetCollapsed,
+  ]);
 
   const answers = useMemo(() => {
     const all = answersData?.pages.flatMap((page) => page.data) || [];
@@ -398,6 +435,15 @@ export default function QuestionDetail() {
       return true;
     });
   }, [answersData]);
+  const displayedAnswers = useMemo(
+    () =>
+      filterItems(
+        answers,
+        (item) => getTargetFilterSignals(item),
+        (item) => String(item.id),
+      ),
+    [answers, filterItems],
+  );
 
   const enableBrowseHistory = useSettingsStore((s) => s.enableBrowseHistory);
 
@@ -467,6 +513,7 @@ export default function QuestionDetail() {
     }
   }, [enableBrowseHistory, question?.id]);
 
+  const shortDetail = useShortQuestionDetail(question?.detail);
   const renderHeader = useMemo(
     () => (
       <View>
@@ -535,8 +582,18 @@ export default function QuestionDetail() {
                 </View>
               ) : null}
               {question?.detail ? (
-                <View className="mt-3 rounded-2xl overflow-hidden">
-                  {detailExpanded ? (
+                <View
+                  className="mt-3 rounded-2xl overflow-hidden"
+                  onLayout={detailCollapse.onLayout}
+                >
+                  {shortDetail.probe}
+                  {shortDetail.isShort ? (
+                    <QuestionDetailContent
+                      content={question.detail}
+                      questionId={id as string}
+                      summary={question.excerpt?.replace(/<[^>]+>/g, '') || ''}
+                    />
+                  ) : detailExpanded ? (
                     <>
                       <QuestionDetailContent
                         content={question.detail}
@@ -548,7 +605,10 @@ export default function QuestionDetail() {
                       <BouncyButton
                         accessibilityRole="button"
                         accessibilityLabel="收起问题描述"
-                        onPress={() => setDetailExpanded(false)}
+                        onPress={() => {
+                          detailCollapse.beforeCollapse();
+                          setDetailExpanded(false);
+                        }}
                         className="flex-row items-center self-start py-1 mt-1 gap-1"
                       >
                         <Text
@@ -571,7 +631,10 @@ export default function QuestionDetail() {
                     <BouncyButton
                       accessibilityRole="button"
                       accessibilityLabel="展开问题描述"
-                      onPress={() => setDetailExpanded(true)}
+                      onPress={() => {
+                        detailCollapse.beforeExpand();
+                        setDetailExpanded(true);
+                      }}
                     >
                       <QuestionDetailSummary
                         text={question.excerpt?.replace(/<[^>]+>/g, '') || ''}
@@ -729,6 +792,11 @@ export default function QuestionDetail() {
       followMutation.mutate,
       followMutation.isPending,
       detailExpanded,
+      detailCollapse.beforeCollapse,
+      detailCollapse.beforeExpand,
+      detailCollapse.onLayout,
+      shortDetail.isShort,
+      shortDetail.probe,
       primaryColor,
       linkColor,
       onPrimaryColor,
@@ -742,8 +810,6 @@ export default function QuestionDetail() {
 
   return (
     <View type="default" className="flex-1">
-      <Stack.Screen options={{ headerShown: false, title: '问题' }} />
-
       <ShareMenu
         visible={menuVisible}
         onClose={() => setMenuSelection(null)}
@@ -801,6 +867,7 @@ export default function QuestionDetail() {
 
       <View className="flex-1">
         <DetailNavigationHeader
+          screenTitle="问题"
           title={question?.title || initialTitle || '问题'}
           collapsed={headerCollapsed}
           progress={headerProgress}
@@ -812,24 +879,36 @@ export default function QuestionDetail() {
           }
         />
 
-        <AnimatedFlashList<AnswerDetail>
+        <AnimatedFlashList<FilteredListItem<AnswerDetail>>
           ref={flashListRef}
           renderScrollComponent={renderScrollComponent}
           onScroll={handleScroll}
-          data={qLoading ? [] : answers}
+          data={qLoading ? [] : displayedAnswers}
+          extraData={collapsedRowProps}
           ListHeaderComponent={renderHeader}
-          renderItem={({ item }) => (
-            <QuestionAnswerCard
-              item={item}
-              questionId={id}
-              questionTitle={question?.title || initialTitle || '问题'}
-              sortBy={sortBy}
-              isAuthenticated={isAuthenticated}
-              sessionVersion={sessionVersion}
-              onMore={(answer) => setMenuSelection({ questionId: id, answer })}
-            />
-          )}
-          keyExtractor={(item) => `ans-${item.id.toString()}`}
+          renderItem={({ item }) =>
+            isCollapsedGroup(item) ? (
+              <CollapsedContentRow group={item} {...collapsedRowProps} />
+            ) : (
+              <QuestionAnswerCard
+                item={item}
+                questionId={id}
+                questionTitle={question?.title || initialTitle || '问题'}
+                sortBy={sortBy}
+                isAuthenticated={isAuthenticated}
+                sessionVersion={sessionVersion}
+                onMore={(answer) =>
+                  setMenuSelection({ questionId: id, answer })
+                }
+              />
+            )
+          }
+          keyExtractor={(item) =>
+            isCollapsedGroup(item) ? item.groupKey : `ans-${item.id}`
+          }
+          getItemType={(item) =>
+            isCollapsedGroup(item) ? 'collapsed' : 'answer'
+          }
           onEndReached={() =>
             hasNextPage && !isFetchingNextPage && fetchNextPage()
           }
@@ -847,7 +926,7 @@ export default function QuestionDetail() {
               />
             ) : (
               <Text type="secondary" className="text-center mt-16 text-sm">
-                暂无回答
+                {answers.length > 0 ? '回答已按设置隐藏' : '暂无回答'}
               </Text>
             )
           }
