@@ -1,15 +1,12 @@
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import type { NativeStackNavigationProp } from 'expo-router/native-stack';
 import {
-  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Platform } from 'react-native';
-import PagerView, { type PagerViewRef } from 'react-native-pager-view';
+import { FlatList } from 'react-native';
 import { recordReadHistory } from '@/api/zhihu/history';
 import {
   AnswerDetailView,
@@ -19,7 +16,6 @@ import { AnswerPreviewList } from '@/components/AnswerPreviewList';
 import { DetailNavigationHeader } from '@/components/DetailNavigationHeader';
 import { ShareMenu } from '@/components/ShareMenu';
 import { View } from '@/components/Themed';
-import { useIsTwoPaneLayout } from '@/features/adaptive-layout/PaneContext';
 import { useAnswerDetailQuery } from '@/hooks/useAnswerDetailQuery';
 import { useAnswerReadSession } from '@/hooks/useAnswerDetailRead';
 import { useAnswerHeaderState } from '@/hooks/useAnswerHeaderState';
@@ -67,7 +63,6 @@ function AnswerDetailScreen() {
   }>();
   const { id, questionId: propQuestionId, sortBy = 'default' } = params;
   const answerContext = getAnswerReadingContext(params);
-  const twoPane = useIsTwoPaneLayout();
   const router = useRouter();
   const navigation =
     useNavigation<
@@ -156,8 +151,6 @@ function AnswerDetailScreen() {
   });
   const selectedId =
     selection.pagerKey === pagerKey ? selection.answerId : initialId;
-  const pagerRef = useRef<PagerViewRef>(null);
-
   // 3. 构建 ID 列表
   const latestAnswerIds = useMemo(() => {
     const listIds: string[] =
@@ -179,33 +172,7 @@ function AnswerDetailScreen() {
     return Array.from(new Set(combined));
   }, [answersData, initialId, selectedId]);
 
-  type PageMotion = 'idle' | 'dragging' | 'settling';
-  const [pageMotion, setPageMotion] = useState<{
-    pagerKey: string;
-    state: PageMotion;
-  }>({ pagerKey, state: 'idle' });
-  const motion =
-    pageMotion.pagerKey === pagerKey
-      ? pageMotion
-      : { pagerKey, state: 'idle' as const };
-  const currentMotion = useRef(motion);
-  currentMotion.current = motion;
-  const committedPages = useRef({ pagerKey, ids: latestAnswerIds });
-  // 手势期间不改变 native position 对应的答案；结束后再应用最新 API 顺序。
-  const answerIds =
-    motion.state !== 'idle' && committedPages.current.pagerKey === pagerKey
-      ? committedPages.current.ids
-      : latestAnswerIds;
-  useLayoutEffect(() => {
-    if (motion.state === 'idle')
-      committedPages.current = { pagerKey, ids: answerIds };
-  }, [answerIds, motion.state, pagerKey]);
-
-  const initialPage = useMemo(() => {
-    const index = answerIds.indexOf(initialId);
-    return Math.max(index, 0);
-  }, [answerIds, initialId]);
-
+  const answerIds = latestAnswerIds;
   const currentPage = Math.max(0, answerIds.indexOf(selectedId));
   const currentId = answerIds[currentPage];
   const headerState = useAnswerHeaderState(pagerKey, currentId);
@@ -223,81 +190,15 @@ function AnswerDetailScreen() {
     (isQuestionSource || currentId === initialId
       ? initialAnswer?.question?.title || initialTitle
       : undefined);
-  const pageListKey = JSON.stringify(answerIds);
-  const currentPager = useRef({ pagerKey, pageListKey });
-  currentPager.current = { pagerKey, pageListKey };
-  const synchronizedPager = useRef<{
-    pagerKey: string;
-    pageListKey: string;
-    index: number;
-  } | null>(null);
-  const nativePage = useRef({ pagerKey, pageListKey, index: currentPage });
-  const pendingPage = useRef<{
-    pagerKey: string;
-    pageListKey: string;
-    index: number;
-  } | null>(null);
-  const layoutRetry = useRef<typeof pendingPage.current>(null);
-  const positionRetry = useRef<typeof pendingPage.current>(null);
-  const retryPageSynchronization = useCallback(
-    (reason: 'layout' | 'position') => {
-      const pending = pendingPage.current;
-      if (
-        !pending ||
-        currentMotion.current.state !== 'idle' ||
-        currentPager.current.pagerKey !== pending.pagerKey ||
-        currentPager.current.pageListKey !== pending.pageListKey
-      )
-        return;
-      const retried = reason === 'layout' ? layoutRetry : positionRetry;
-      if (retried.current === pending) return;
-      retried.current = pending;
-      // Reconcile native position with this revision of the answer list.
-      // Retry once per signal type so a stale scroll event cannot form a loop.
-      pagerRef.current?.setPageWithoutAnimation(pending.index);
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: {
+      viewableItems: Array<{ item: string; isViewable?: boolean }>;
+    }) => {
+      const visible = viewableItems.find((item) => item.isViewable);
+      const answerId = typeof visible?.item === 'string' ? visible.item : undefined;
+      if (answerId && answerId !== currentId) selectAnswer(answerId);
     },
-    [],
-  );
-  const handlePagerLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      if (
-        currentPager.current.pagerKey !== pagerKey ||
-        currentPager.current.pageListKey !== pageListKey ||
-        event.nativeEvent.layout.width <= 0 ||
-        event.nativeEvent.layout.height <= 0
-      )
-        return;
-      retryPageSynchronization('layout');
-    },
-    [pageListKey, pagerKey, retryPageSynchronization],
-  );
-
-  useLayoutEffect(() => {
-    const previous = synchronizedPager.current;
-    synchronizedPager.current = { pagerKey, pageListKey, index: currentPage };
-    if (previous?.pagerKey !== pagerKey) {
-      pendingPage.current = null;
-      nativePage.current = { pagerKey, pageListKey, index: currentPage };
-      setPageMotion((current) =>
-        current.pagerKey === pagerKey ? current : { pagerKey, state: 'idle' },
-      );
-      setSelection((current) =>
-        current.pagerKey === pagerKey
-          ? current
-          : { pagerKey, answerId: initialId },
-      );
-      return;
-    }
-    if (previous.pageListKey === pageListKey) return;
-
-    // API 顺序可以改变；按答案 ID 重新定位，不能把旧 index 解释为另一答案。
-    pendingPage.current =
-      previous.index === currentPage
-        ? null
-        : { pagerKey, pageListKey, index: currentPage };
-    nativePage.current = { pagerKey, pageListKey, index: currentPage };
-    pagerRef.current?.setPageWithoutAnimation(currentPage);
-  }, [currentPage, initialId, pageListKey, pagerKey]);
+  ).current;
 
   const [menuTarget, setMenuTarget] = useState<{
     pagerKey: string;
@@ -392,128 +293,40 @@ function AnswerDetailScreen() {
         }
       />
 
-      <PagerView
-        ref={pagerRef}
-        nativeID={Platform.OS === 'android' ? 'answer-detail-pager' : undefined}
-        key={pagerKey}
+      <FlatList
+        data={answerIds}
+        keyExtractor={(answerId) => answerId}
+        renderItem={({ item: aid, index }) => (
+          <AnswerDetailView
+            id={aid}
+            continuous
+            showCommentPreview={index === 0}
+            readSession={readSession}
+            endorsementSource={endorsementSourcesByAnswer.get(aid)}
+            initialTitle={aid === initialId ? initialTitle : undefined}
+            questionId={
+              questionIdsByAnswer.get(aid) ||
+              (isQuestionSource || aid === initialId
+                ? String(questionId ?? '') || undefined
+                : undefined)
+            }
+            isFocused={index === currentPage}
+            isPreloading={Math.abs(index - currentPage) === 1}
+            onHeaderScroll={headerState.onHeaderScroll}
+            activeAnswerId={headerState.activeAnswerId}
+            activeScopeVersion={headerState.activeScopeVersion}
+            scopeVersion={headerState.scopeVersion}
+          />
+        )}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={{ itemVisiblePercentThreshold: 35 }}
+        onEndReached={() => {
+          if (hasNextPage && !isFetchingNextPage) fetchNextPage();
+        }}
+        onEndReachedThreshold={0.7}
+        contentContainerStyle={{ paddingBottom: 24 }}
         style={{ flex: 1 }}
-        initialPage={initialPage}
-        scrollEnabled={!twoPane}
-        offscreenPageLimit={1}
-        onLayout={handlePagerLayout}
-        onPageScrollStateChanged={(event) => {
-          if (
-            currentPager.current.pagerKey !== pagerKey ||
-            currentPager.current.pageListKey !== pageListKey
-          )
-            return;
-          const state = event.nativeEvent.pageScrollState;
-          if (state !== 'idle' && state !== 'dragging' && state !== 'settling')
-            return;
-          if (state !== 'idle') {
-            // settling 也涵盖未经过 dragging 的辅助功能翻页。
-            pendingPage.current = null;
-          } else if (currentMotion.current.state !== 'idle') {
-            const page = nativePage.current;
-            if (
-              page.pagerKey === pagerKey &&
-              page.pageListKey === pageListKey
-            ) {
-              const settledId = answerIds[page.index];
-              if (settledId) selectAnswer(settledId);
-            }
-          }
-          currentMotion.current = { pagerKey, state };
-          setPageMotion({ pagerKey, state });
-        }}
-        onPageScroll={(event) => {
-          if (
-            currentPager.current.pagerKey !== pagerKey ||
-            currentPager.current.pageListKey !== pageListKey
-          )
-            return;
-          const { position, offset } = event.nativeEvent;
-          if (!Number.isInteger(position) || !Number.isFinite(offset)) return;
-          if (Math.abs(offset) > 0.001) {
-            // 实际移动证明一次新导航已开始；无动画定位不会产生中间 offset。
-            pendingPage.current = null;
-            if (currentMotion.current.state === 'idle') {
-              currentMotion.current = { pagerKey, state: 'settling' };
-              setPageMotion({ pagerKey, state: 'settling' });
-            }
-          } else if (answerIds[position]) {
-            const pending = pendingPage.current;
-            if (
-              pending?.pagerKey === pagerKey &&
-              pending.pageListKey === pageListKey
-            ) {
-              if (position !== pending.index) {
-                retryPageSynchronization('position');
-                return;
-              }
-              pendingPage.current = null;
-            }
-            nativePage.current = { pagerKey, pageListKey, index: position };
-          }
-        }}
-        onPageSelected={(e) => {
-          if (
-            currentPager.current.pagerKey !== pagerKey ||
-            currentPager.current.pageListKey !== pageListKey
-          )
-            return;
-          const newIndex = e.nativeEvent.position;
-          if (!Number.isInteger(newIndex) || !answerIds[newIndex]) return;
-          const pending = pendingPage.current;
-          if (
-            pending?.pagerKey === pagerKey &&
-            pending.pageListKey === pageListKey
-          ) {
-            if (newIndex !== pending.index) {
-              retryPageSynchronization('position');
-              return;
-            }
-            pendingPage.current = null;
-          }
-          const newId = answerIds[newIndex];
-          if (newId) {
-            nativePage.current = { pagerKey, pageListKey, index: newIndex };
-            selectAnswer(newId);
-          }
-
-          // 如果滑到了最后几个，预加载下一页 ID
-          if (
-            newIndex >= answerIds.length - 3 &&
-            hasNextPage &&
-            !isFetchingNextPage
-          ) {
-            fetchNextPage();
-          }
-        }}
-      >
-        {answerIds.map((aid, index) => (
-          <View key={aid} className="flex-1" onLayout={handlePagerLayout}>
-            <AnswerDetailView
-              id={aid}
-              readSession={readSession}
-              endorsementSource={endorsementSourcesByAnswer.get(aid)}
-              initialTitle={aid === initialId ? initialTitle : undefined}
-              questionId={
-                questionIdsByAnswer.get(aid) ||
-                (isQuestionSource || aid === initialId
-                  ? String(questionId ?? '') || undefined
-                  : undefined)
-              }
-              isFocused={index === currentPage}
-              isPreloading={Math.abs(index - currentPage) === 1}
-              onHeaderScroll={headerState.onHeaderScroll}
-              activeAnswerId={headerState.activeAnswerId}
-              activeScopeVersion={headerState.activeScopeVersion}
-              scopeVersion={headerState.scopeVersion}
-            />
-          </View>
-        ))}
-      </PagerView>
+      />
       <ShareMenu
         visible={
           menuTarget?.pagerKey === pagerKey &&
