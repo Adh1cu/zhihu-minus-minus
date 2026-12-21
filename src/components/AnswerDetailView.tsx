@@ -5,9 +5,9 @@ import React, { useRef } from 'react';
 import {
   Alert,
   type ScrollViewInstance as NativeScrollView,
-  type TextInputInstance,
   type ViewInstance as NativeView,
   Platform,
+  type TextInputInstance,
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
@@ -24,7 +24,6 @@ import {
   deleteAnswer,
   getContentCollectionMetadata,
 } from '@/api/zhihu';
-import { CommentListItem } from '@/components/CommentSectionParts';
 import { getAllContentCollectionStatus } from '@/api/zhihu/collection';
 import { followMember, unfollowMember } from '@/api/zhihu/member';
 import { AnswerEndorsements } from '@/components/AnswerEndorsements';
@@ -32,6 +31,7 @@ import { AnswerLoadingPlaceholder } from '@/components/AnswerLoadingPlaceholder'
 import { BouncyButton } from '@/components/BouncyButton';
 import { CollectionButton } from '@/components/CollectionButton';
 import { CommentBubbleIcon } from '@/components/CommentBubbleIcon';
+import { CommentListItem } from '@/components/CommentSectionParts';
 import {
   CONTENT_ACTION_BAR_HEIGHT,
   ContentActionBar,
@@ -69,11 +69,11 @@ import {
   useAnswerDetailRead,
 } from '@/hooks/useAnswerDetailRead';
 import type { AnswerHeaderScrollHandler } from '@/hooks/useAnswerHeaderState';
-import { useDoubleTapAction } from '@/hooks/useDoubleTapAction';
 import {
   useCommentListQuery,
   useCommentStickers,
 } from '@/hooks/useCommentQueries';
+import { useDoubleTapAction } from '@/hooks/useDoubleTapAction';
 import { useOptimisticToggle } from '@/hooks/useOptimisticToggle';
 import { useProgressiveTailInteraction } from '@/hooks/useProgressiveTailInteraction';
 import { useReadingContentMeasurement } from '@/hooks/useReadingContentMeasurement';
@@ -760,14 +760,14 @@ export const AnswerDetailView = ({
                       onPress={() => router.push(`/comments/${id}?type=answer`)}
                       className="py-2"
                     >
-                      <Text className="font-semibold">评论 {answer?.comment_count}</Text>
+                      <Text className="font-semibold">
+                        评论 {answer?.comment_count}
+                      </Text>
                     </BouncyButton>
                     <BouncyButton
                       accessibilityRole="button"
                       accessibilityLabel="发表评论"
-                      onPress={() =>
-                        router.push(`/comments/${id}?type=answer`)
-                      }
+                      onPress={() => router.push(`/comments/${id}?type=answer`)}
                       className="mx-3 my-2 rounded-full px-4 py-3"
                       style={{ backgroundColor: Colors[colorScheme].surface }}
                     >
@@ -784,11 +784,17 @@ export const AnswerDetailView = ({
                         canPostComment={false}
                         isSubmitting={false}
                         isDeleting={false}
-                        onPressProfile={(token) => router.push(`/user/${token}`)}
-                        onPressReply={() => router.push(`/comments/${id}?type=answer`)}
+                        onPressProfile={(token) =>
+                          router.push(`/user/${token}`)
+                        }
+                        onPressReply={() =>
+                          router.push(`/comments/${id}?type=answer`)
+                        }
                         onPressDelete={() => {}}
                         onLongPress={() => {}}
-                        onPressReplies={() => router.push(`/comments/${id}?type=answer`)}
+                        onPressReplies={() =>
+                          router.push(`/comments/${id}?type=answer`)
+                        }
                       />
                     ))}
                     <BouncyButton
@@ -867,14 +873,18 @@ export const AnswerDetailView = ({
                         id={id}
                         type="answer"
                         isCollected={activeCollected}
-                        count={getContentCollectionMetadata(answer).favlistsCount}
+                        count={
+                          getContentCollectionMetadata(answer).favlistsCount
+                        }
                         countDisplay="corner"
                         disabled={!answer}
                       />
                       <ContentActionButton
                         accessibilityRole="button"
                         accessibilityLabel="评论"
-                        onPress={() => router.push(`/comments/${id}?type=answer`)}
+                        onPress={() =>
+                          router.push(`/comments/${id}?type=answer`)
+                        }
                       >
                         <CommentBubbleIcon size={20} />
                       </ContentActionButton>
@@ -891,80 +901,86 @@ export const AnswerDetailView = ({
         </ReadingScrollViewport>
       </GestureDetector>
 
-      {!continuous && <ReadingScrollIndicator
-        edgePull={edgePull}
-        scrollY={scrollY}
-        contentHeight={contentHeight}
-        viewportHeight={viewportHeight}
-        top={navigationHeight + 8}
-        bottom={actionBarBottom + CONTENT_ACTION_BAR_HEIGHT + 20}
-        visible={isFocused && contentLayoutReady}
-      />}
+      {!continuous && (
+        <ReadingScrollIndicator
+          edgePull={edgePull}
+          scrollY={scrollY}
+          contentHeight={contentHeight}
+          viewportHeight={viewportHeight}
+          top={navigationHeight + 8}
+          bottom={actionBarBottom + CONTENT_ACTION_BAR_HEIGHT + 20}
+          visible={isFocused && contentLayoutReady}
+        />
+      )}
 
-      {!continuous && <ReadingProgressNotice
-        visible={readingProgress.restoredOffset !== null}
-        onBackToTop={readingProgress.scrollToTop}
-        onDismiss={readingProgress.dismissRestoreNotice}
-        bottomOffset={
-          CONTENT_ACTION_BAR_HEIGHT + 24 + actionBarBottom - insets.bottom
-        }
-      />}
+      {!continuous && (
+        <ReadingProgressNotice
+          visible={readingProgress.restoredOffset !== null}
+          onBackToTop={readingProgress.scrollToTop}
+          onDismiss={readingProgress.dismissRestoreNotice}
+          bottomOffset={
+            CONTENT_ACTION_BAR_HEIGHT + 24 + actionBarBottom - insets.bottom
+          }
+        />
+      )}
 
       {/* Footer Actions */}
-      {!continuous && <ContentActionBar
-        bottomInset={insets.bottom}
-        variant="islands"
-        interactiveGlass
-        shrinkLeading
-        leading={
-          <SegmentedVoteCapsule
-            id={answer?.id ?? ''}
-            flatWhenNeutral
-            count={answer?.voteup_count ?? 0}
-            voted={
-              answer?.relationship?.voting ??
-              (answer?.reaction?.relation?.vote === 'UP' ? 1 : 0)
-            }
-            type="answers"
-            allowCountShrink
-          />
-        }
-        trailing={
-          <View className="flex-row items-center bg-transparent">
-            <CollectionButton
-              id={id}
-              type="answer"
-              isCollected={activeCollected}
-              count={getContentCollectionMetadata(answer).favlistsCount}
-              countDisplay="corner"
-              disabled={!answer || !isFocused}
-            />
-            <ContentActionButton
-              accessibilityRole="button"
-              accessibilityLabel="评论"
-              accessibilityValue={
-                answer
-                  ? { text: `${answer.comment_count ?? 0} 条评论` }
-                  : undefined
+      {!continuous && (
+        <ContentActionBar
+          bottomInset={insets.bottom}
+          variant="islands"
+          interactiveGlass
+          shrinkLeading
+          leading={
+            <SegmentedVoteCapsule
+              id={answer?.id ?? ''}
+              flatWhenNeutral
+              count={answer?.voteup_count ?? 0}
+              voted={
+                answer?.relationship?.voting ??
+                (answer?.reaction?.relation?.vote === 'UP' ? 1 : 0)
               }
-              disabled={!answer}
-              cornerCount={{
-                value:
-                  (answer?.comment_count ?? 0) > 0
-                    ? answer?.comment_count
-                    : undefined,
-              }}
-              onPress={() => router.push(`/comments/${id}?type=answer`)}
-            >
-              <CommentBubbleIcon size={20} />
-            </ContentActionButton>
-            <MoreActionsButton
-              disabled={!answer}
-              onPress={() => setMenuVisible(true)}
+              type="answers"
+              allowCountShrink
             />
-          </View>
-        }
-      />}
+          }
+          trailing={
+            <View className="flex-row items-center bg-transparent">
+              <CollectionButton
+                id={id}
+                type="answer"
+                isCollected={activeCollected}
+                count={getContentCollectionMetadata(answer).favlistsCount}
+                countDisplay="corner"
+                disabled={!answer || !isFocused}
+              />
+              <ContentActionButton
+                accessibilityRole="button"
+                accessibilityLabel="评论"
+                accessibilityValue={
+                  answer
+                    ? { text: `${answer.comment_count ?? 0} 条评论` }
+                    : undefined
+                }
+                disabled={!answer}
+                cornerCount={{
+                  value:
+                    (answer?.comment_count ?? 0) > 0
+                      ? answer?.comment_count
+                      : undefined,
+                }}
+                onPress={() => router.push(`/comments/${id}?type=answer`)}
+              >
+                <CommentBubbleIcon size={20} />
+              </ContentActionButton>
+              <MoreActionsButton
+                disabled={!answer}
+                onPress={() => setMenuVisible(true)}
+              />
+            </View>
+          }
+        />
+      )}
 
       <ShareMenu
         visible={isFocused && menuVisible}
