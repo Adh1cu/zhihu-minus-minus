@@ -5,6 +5,7 @@ import React, { useRef } from 'react';
 import {
   Alert,
   type ScrollViewInstance as NativeScrollView,
+  type TextInputInstance,
   type ViewInstance as NativeView,
   Platform,
 } from 'react-native';
@@ -23,6 +24,7 @@ import {
   deleteAnswer,
   getContentCollectionMetadata,
 } from '@/api/zhihu';
+import { CommentListItem } from '@/components/CommentSectionParts';
 import { getAllContentCollectionStatus } from '@/api/zhihu/collection';
 import { followMember, unfollowMember } from '@/api/zhihu/member';
 import { AnswerEndorsements } from '@/components/AnswerEndorsements';
@@ -68,6 +70,10 @@ import {
 } from '@/hooks/useAnswerDetailRead';
 import type { AnswerHeaderScrollHandler } from '@/hooks/useAnswerHeaderState';
 import { useDoubleTapAction } from '@/hooks/useDoubleTapAction';
+import {
+  useCommentListQuery,
+  useCommentStickers,
+} from '@/hooks/useCommentQueries';
 import { useOptimisticToggle } from '@/hooks/useOptimisticToggle';
 import { useProgressiveTailInteraction } from '@/hooks/useProgressiveTailInteraction';
 import { useReadingContentMeasurement } from '@/hooks/useReadingContentMeasurement';
@@ -98,6 +104,8 @@ interface AnswerDetailViewProps {
   scopeVersion?: number;
   isFocused?: boolean;
   isPreloading?: boolean;
+  continuous?: boolean;
+  showCommentPreview?: boolean;
 }
 
 interface AnswerDeleteScope {
@@ -125,13 +133,14 @@ export const AnswerDetailView = ({
   scopeVersion,
   isFocused = false,
   isPreloading = false,
+  continuous = false,
+  showCommentPreview = false,
 }: AnswerDetailViewProps) => {
   const router = useRouter();
   const navigation = useNavigation();
   const sessionVersion = useAuthStore(() => getAuthSessionVersion());
   const insets = useSafeAreaInsets();
   const actionBarBottom = getContentActionBarBottom(insets.bottom);
-
   const colorScheme = useColorScheme();
   const navigationHeight = insets.top + useDetailNavigationHeight();
 
@@ -193,6 +202,17 @@ export const AnswerDetailView = ({
     enabled: isFocused,
     questionId,
   });
+  const commentQuery = useCommentListQuery({
+    id,
+    type: 'answer',
+    segmentTarget: null,
+    orderBy: 'score',
+    enabled: isFocused && Boolean(answer?.comment_count),
+  });
+  const commentItems = showCommentPreview
+    ? commentQuery.comments.slice(0, 2)
+    : [];
+  const commentStickers = useCommentStickers(commentItems);
   const isAnswerLoading =
     queryLoading || (queryPending && queryPaused && isFocused);
   const { data: entryEndorsements } = useQuery<readonly unknown[]>({
@@ -569,7 +589,9 @@ export const AnswerDetailView = ({
             onContentSizeChange={handleContentSizeChange}
             contentContainerStyle={{
               paddingTop: navigationHeight + 14,
-              paddingBottom: CONTENT_ACTION_BAR_HEIGHT + 36 + actionBarBottom,
+              paddingBottom: continuous
+                ? 24
+                : CONTENT_ACTION_BAR_HEIGHT + 36 + actionBarBottom,
             }}
           >
             <View
@@ -731,6 +753,53 @@ export const AnswerDetailView = ({
                     onLayoutReady={layout.onLayoutReady}
                   />
                 </InitialContentReveal>
+                {showContentFooter && Boolean(answer?.comment_count) && (
+                  <View className="mt-5 bg-transparent">
+                    <BouncyButton
+                      accessibilityRole="button"
+                      onPress={() => router.push(`/comments/${id}?type=answer`)}
+                      className="py-2"
+                    >
+                      <Text className="font-semibold">评论 {answer?.comment_count}</Text>
+                    </BouncyButton>
+                    <BouncyButton
+                      accessibilityRole="button"
+                      accessibilityLabel="发表评论"
+                      onPress={() =>
+                        router.push(`/comments/${id}?type=answer`)
+                      }
+                      className="mx-3 my-2 rounded-full px-4 py-3"
+                      style={{ backgroundColor: Colors[colorScheme].surface }}
+                    >
+                      <Text type="secondary" className="text-sm">
+                        既然来了，就留下点什么吧...
+                      </Text>
+                    </BouncyButton>
+                    {commentItems.map((item) => (
+                      <CommentListItem
+                        key={item.id}
+                        item={item}
+                        stickers={commentStickers}
+                        contentWidth={dimensions.width - 74}
+                        canPostComment={false}
+                        isSubmitting={false}
+                        isDeleting={false}
+                        onPressProfile={(token) => router.push(`/user/${token}`)}
+                        onPressReply={() => router.push(`/comments/${id}?type=answer`)}
+                        onPressDelete={() => {}}
+                        onLongPress={() => {}}
+                        onPressReplies={() => router.push(`/comments/${id}?type=answer`)}
+                      />
+                    ))}
+                    <BouncyButton
+                      accessibilityRole="button"
+                      onPress={() => router.push(`/comments/${id}?type=answer`)}
+                      className="items-center py-3"
+                    >
+                      <Text type="secondary">查看全部评论</Text>
+                    </BouncyButton>
+                  </View>
+                )}
                 {showContentFooter &&
                 isGuest &&
                 (answer?.content_need_truncated ||
@@ -780,13 +849,49 @@ export const AnswerDetailView = ({
                     </Text>
                   </View>
                 )}
+                {continuous && showContentFooter && (
+                  <View className="mt-4 flex-row items-center justify-between bg-transparent">
+                    <SegmentedVoteCapsule
+                      id={answer?.id ?? ''}
+                      flatWhenNeutral
+                      count={answer?.voteup_count ?? 0}
+                      voted={
+                        answer?.relationship?.voting ??
+                        (answer?.reaction?.relation?.vote === 'UP' ? 1 : 0)
+                      }
+                      type="answers"
+                      allowCountShrink
+                    />
+                    <View className="flex-row items-center bg-transparent">
+                      <CollectionButton
+                        id={id}
+                        type="answer"
+                        isCollected={activeCollected}
+                        count={getContentCollectionMetadata(answer).favlistsCount}
+                        countDisplay="corner"
+                        disabled={!answer}
+                      />
+                      <ContentActionButton
+                        accessibilityRole="button"
+                        accessibilityLabel="评论"
+                        onPress={() => router.push(`/comments/${id}?type=answer`)}
+                      >
+                        <CommentBubbleIcon size={20} />
+                      </ContentActionButton>
+                      <MoreActionsButton
+                        disabled={!answer}
+                        onPress={() => setMenuVisible(true)}
+                      />
+                    </View>
+                  </View>
+                )}
               </View>
             )}
           </Reanimated.ScrollView>
         </ReadingScrollViewport>
       </GestureDetector>
 
-      <ReadingScrollIndicator
+      {!continuous && <ReadingScrollIndicator
         edgePull={edgePull}
         scrollY={scrollY}
         contentHeight={contentHeight}
@@ -794,19 +899,19 @@ export const AnswerDetailView = ({
         top={navigationHeight + 8}
         bottom={actionBarBottom + CONTENT_ACTION_BAR_HEIGHT + 20}
         visible={isFocused && contentLayoutReady}
-      />
+      />}
 
-      <ReadingProgressNotice
+      {!continuous && <ReadingProgressNotice
         visible={readingProgress.restoredOffset !== null}
         onBackToTop={readingProgress.scrollToTop}
         onDismiss={readingProgress.dismissRestoreNotice}
         bottomOffset={
           CONTENT_ACTION_BAR_HEIGHT + 24 + actionBarBottom - insets.bottom
         }
-      />
+      />}
 
       {/* Footer Actions */}
-      <ContentActionBar
+      {!continuous && <ContentActionBar
         bottomInset={insets.bottom}
         variant="islands"
         interactiveGlass
@@ -859,7 +964,7 @@ export const AnswerDetailView = ({
             />
           </View>
         }
-      />
+      />}
 
       <ShareMenu
         visible={isFocused && menuVisible}
