@@ -54,7 +54,7 @@ jobs:
   build-ios:
     name: Build unsigned iOS IPA
     needs: quality
-    runs-on: macos-26
+    runs-on: xcode-27
 
     steps:
       - name: Checkout repository
@@ -78,6 +78,7 @@ jobs:
         run: |
           cd ios
           pod install
+
       - name: Build unsigned iOS app
         run: |
           cd ios
@@ -87,7 +88,6 @@ jobs:
           WORKSPACE=$(basename "$WORKSPACE_PATH")
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
           echo "Found workspace: $WORKSPACE, scheme: $SCHEME"
-                    xcodebuild -version
 
           set +e
           xcodebuild -workspace "$WORKSPACE" \
@@ -106,13 +106,7 @@ jobs:
           if [ "$EXIT_CODE" -ne 0 ]; then
             echo "xcodebuild failed with exit code $EXIT_CODE"
             grep -i -E "error:|failed:|fatal:" xcodebuild.log | head -n 50
-                        echo "--- context after Could-not-resolve ---"
-                                    RESOLVE_LINE=$(grep -n -i "could not resolve" xcodebuild.log | head -n 1 | cut -d: -f1)
-                                                if [ -n "$RESOLVE_LINE" ]; then
-                                                              sed -n "${RESOLVE_LINE},$((RESOLVE_LINE + 80))p" xcodebuild.log
-                                                                          fi
-                                                                                      echo "--- tail ---"
-            tail -n 100 xcodebuild.log            
+            tail -n 100 xcodebuild.log
             exit "$EXIT_CODE"
           fi
           echo "xcodebuild succeeded."
