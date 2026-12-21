@@ -105,6 +105,7 @@ export interface CollapsedGroup<T = FeedItem> {
   items: T[];
   /** 去重后的原因文案列表。 */
   reasons: string[];
+  category?: FilterCategory;
 }
 
 export type FilteredListItem<T> = T | CollapsedGroup<T>;
@@ -338,6 +339,12 @@ export function applyContentListFilter<T>(
       ? evaluateContentSignals(signals, options.rules, source === 'recommend')
           .reason
       : null;
+  }, (item) => {
+    const signals = getSignals(item);
+    return signals
+      ? evaluateContentSignals(signals, options.rules, source === 'recommend')
+          .category
+      : undefined;
   });
 }
 
@@ -351,6 +358,7 @@ export function applyFeedFilter(
     mode,
     (item) => getInMemoryFeedKey(item) || item.id,
     (item) => evaluateFeedItem(item, rules).reason,
+    (item) => evaluateFeedItem(item, rules).category,
   );
 }
 
@@ -359,11 +367,16 @@ function groupFilteredItems<T>(
   mode: FilterMode,
   getKey: (item: T) => string,
   getReason: (item: T) => string | null,
+  getCategory: (item: T) => FilterCategory | undefined = () => undefined,
 ): FilteredListItem<T>[] {
   if (mode === 'hide') return items.filter((item) => getReason(item) === null);
 
   const out: FilteredListItem<T>[] = [];
-  let pending: { items: T[]; reasons: Set<string> } | null = null;
+  let pending: {
+    items: T[];
+    reasons: Set<string>;
+    category: FilterCategory | undefined;
+  } | null = null;
 
   const flush = () => {
     if (!pending) return;
@@ -372,6 +385,7 @@ function groupFilteredItems<T>(
       groupKey: `collapsed:${pending.items.map(getKey).join(',')}`,
       items: pending.items,
       reasons: Array.from(pending.reasons),
+      ...(pending.category && { category: pending.category }),
     });
     pending = null;
   };
@@ -382,7 +396,8 @@ function groupFilteredItems<T>(
       flush();
       out.push(item);
     } else {
-      if (!pending) pending = { items: [], reasons: new Set() };
+      if (!pending)
+        pending = { items: [], reasons: new Set(), category: getCategory(item) };
       pending.items.push(item);
       pending.reasons.add(reason);
     }
