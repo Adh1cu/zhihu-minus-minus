@@ -16,6 +16,7 @@ export function CollapsedContentRow({
 }) {
   const tintColor = useThemeColor({}, 'primary');
   const expanded = expandedKeys.has(group.groupKey);
+  if (group.category === 'ad') return null;
 
   return (
     <BouncyButton
