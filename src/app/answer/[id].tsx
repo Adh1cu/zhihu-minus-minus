@@ -1,11 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import type { NativeStackNavigationProp } from 'expo-router/native-stack';
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList } from 'react-native';
 import { recordReadHistory } from '@/api/zhihu/history';
 import {
@@ -191,11 +186,14 @@ function AnswerDetailScreen() {
       ? initialAnswer?.question?.title || initialTitle
       : undefined);
   const onViewableItemsChanged = useRef(
-    ({ viewableItems }: {
+    ({
+      viewableItems,
+    }: {
       viewableItems: Array<{ item: string; isViewable?: boolean }>;
     }) => {
       const visible = viewableItems.find((item) => item.isViewable);
-      const answerId = typeof visible?.item === 'string' ? visible.item : undefined;
+      const answerId =
+        typeof visible?.item === 'string' ? visible.item : undefined;
       if (answerId && answerId !== currentId) selectAnswer(answerId);
     },
   ).current;
