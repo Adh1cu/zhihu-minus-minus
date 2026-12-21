@@ -333,19 +333,25 @@ export function applyContentListFilter<T>(
   if (!options.enabled || !supportsLocalFeedFilter(source, options.scope)) {
     return items;
   }
-  return groupFilteredItems(items, options.mode, getKey, (item) => {
-    const signals = getSignals(item);
-    return signals
-      ? evaluateContentSignals(signals, options.rules, source === 'recommend')
-          .reason
-      : null;
-  }, (item) => {
-    const signals = getSignals(item);
-    return signals
-      ? evaluateContentSignals(signals, options.rules, source === 'recommend')
-          .category
-      : undefined;
-  });
+  return groupFilteredItems(
+    items,
+    options.mode,
+    getKey,
+    (item) => {
+      const signals = getSignals(item);
+      return signals
+        ? evaluateContentSignals(signals, options.rules, source === 'recommend')
+            .reason
+        : null;
+    },
+    (item) => {
+      const signals = getSignals(item);
+      return signals
+        ? evaluateContentSignals(signals, options.rules, source === 'recommend')
+            .category
+        : undefined;
+    },
+  );
 }
 
 export function applyFeedFilter(
@@ -397,7 +403,11 @@ function groupFilteredItems<T>(
       out.push(item);
     } else {
       if (!pending)
-        pending = { items: [], reasons: new Set(), category: getCategory(item) };
+        pending = {
+          items: [],
+          reasons: new Set(),
+          category: getCategory(item),
+        };
       pending.items.push(item);
       pending.reasons.add(reason);
     }
