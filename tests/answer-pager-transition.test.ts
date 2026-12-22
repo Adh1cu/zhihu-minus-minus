@@ -181,7 +181,8 @@ jest.mock('react-native', () => {
     );
   };
   return new Proxy(native, {
-    get: (target, key) => (key === 'FlatList' ? FlatListMock : target[key]),
+    get: (target, key) =>
+      key === 'FlatList' ? FlatListMock : target[key as keyof typeof native],
   });
 });
 jest.mock('../src/components/AnswerDetailView', () => {
