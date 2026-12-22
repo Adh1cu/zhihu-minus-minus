@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import type { NativeStackNavigationProp } from 'expo-router/native-stack';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList } from 'react-native';
 import { recordReadHistory } from '@/api/zhihu/history';
 import {
@@ -185,18 +185,31 @@ function AnswerDetailScreen() {
     (isQuestionSource || currentId === initialId
       ? initialAnswer?.question?.title || initialTitle
       : undefined);
-  const onViewableItemsChanged = useRef(
-    ({
-      viewableItems,
-    }: {
+  // 始终保存最新闭包，避免首帧的 currentId / selectAnswer 被捕获后不再更新。
+  const onViewableItemsChangedRef = useRef<
+    | ((info: {
+        viewableItems: Array<{ item: string; isViewable?: boolean }>;
+      }) => void)
+    | undefined
+  >(undefined);
+  onViewableItemsChangedRef.current = ({
+    viewableItems,
+  }: {
+    viewableItems: Array<{ item: string; isViewable?: boolean }>;
+  }) => {
+    const visible = viewableItems.find((item) => item.isViewable);
+    const answerId =
+      typeof visible?.item === 'string' ? visible.item : undefined;
+    if (answerId && answerId !== currentId) selectAnswer(answerId);
+  };
+  const onViewableItemsChanged = useCallback(
+    (info: {
       viewableItems: Array<{ item: string; isViewable?: boolean }>;
     }) => {
-      const visible = viewableItems.find((item) => item.isViewable);
-      const answerId =
-        typeof visible?.item === 'string' ? visible.item : undefined;
-      if (answerId && answerId !== currentId) selectAnswer(answerId);
+      onViewableItemsChangedRef.current?.(info);
     },
-  ).current;
+    [],
+  );
 
   const [menuTarget, setMenuTarget] = useState<{
     pagerKey: string;
