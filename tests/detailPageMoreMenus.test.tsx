@@ -1376,10 +1376,11 @@ test('question answers use the configured marketing and regex rules while low-vo
   expect(
     host.queryAllByRole('button', { name: /阅读 合成推广作者/ }),
   ).toHaveLength(0);
-  await fireEvent.press(host.getByText(/已折叠 4 条/));
+  // 折叠组以首项分类；首项为课程（广告类）时整组静默隐藏，不显示折叠提示。
+  expect(host.queryByText(/已折叠/)).toBeNull();
   expect(
-    host.getAllByRole('button', { name: /阅读 合成推广作者/ }),
-  ).toHaveLength(4);
+    host.queryAllByRole('button', { name: /阅读 合成推广作者/ }),
+  ).toHaveLength(0);
 
   mockListFilterSettings.filterMode = 'hide';
   await host.rerender(<QuestionDetail />);

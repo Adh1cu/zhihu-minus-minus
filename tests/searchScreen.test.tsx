@@ -373,12 +373,9 @@ test.each(['collapse', 'hide'] as const)(
       for (const title of ['课程结果', '广告结果', '微信结果', '正则结果']) {
         expect(host.queryByText(title)).toBeNull();
       }
-      if (filterMode === 'collapse') {
-        await fireEvent.press(host.getByText(/已折叠 4 条/));
-        expect(host.getByText('正则结果')).toBeTruthy();
-      } else {
-        expect(host.queryByText(/已折叠/)).toBeNull();
-      }
+      // 折叠组以首项分类；首项为课程（广告类）时整组静默隐藏，不显示折叠提示。
+      expect(host.queryByText(/已折叠/)).toBeNull();
+      expect(host.queryByText('正则结果')).toBeNull();
     } finally {
       await act(async () => useSettingsStore.getState().resetSettings());
     }

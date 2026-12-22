@@ -124,7 +124,13 @@ let mockContentLoadingPhase: RichContentLoadingPhase | null = null;
 const mockPagerMount = jest.fn();
 let mockScreenAnswerIds = ['84'];
 let mockEntryAnswerId = '84';
-let mockSelectPage: (event: { nativeEvent: { position: number } }) => void;
+let mockFlatListProps: {
+  data: string[];
+  renderItem: (info: { item: string; index: number }) => ReactNode;
+  onViewableItemsChanged?: (info: {
+    viewableItems: Array<{ item: string; isViewable?: boolean }>;
+  }) => void;
+} = { data: [], renderItem: () => null };
 const mockRouterPush = jest.fn();
 const mockRouterBack = jest.fn();
 const mockNavigationDispatch = jest.fn();
@@ -167,29 +173,33 @@ jest.mock('expo-router', () => ({
     setParams: jest.fn(),
   }),
 }));
-jest.mock('react-native-pager-view', () => {
+jest.mock('react-native', () => {
   const react = jest.requireActual<typeof import('react')>('react');
   const native =
     jest.requireActual<typeof import('react-native')>('react-native');
-  return {
-    __esModule: true,
-    default: react.forwardRef(
-      (
-        props: {
-          children: ReactNode;
-          onPageSelected: typeof mockSelectPage;
-        },
-        ref,
-      ) => {
-        mockSelectPage = props.onPageSelected;
-        react.useImperativeHandle(ref, () => ({
-          setPageWithoutAnimation: jest.fn(),
-        }));
-        react.useEffect(() => mockPagerMount(), []);
-        return react.createElement(native.View, null, props.children);
-      },
-    ),
+  const FlatListMock = (props: {
+    data: string[];
+    renderItem: (info: { item: string; index: number }) => ReactNode;
+    onViewableItemsChanged?: (info: {
+      viewableItems: Array<{ item: string; isViewable?: boolean }>;
+    }) => void;
+  }) => {
+    mockFlatListProps = props;
+    react.useEffect(() => mockPagerMount(), []);
+    return react.createElement(
+      native.View,
+      null,
+      props.data.map((item, index) => {
+        const element = props.renderItem({ item, index });
+        return react.isValidElement(element)
+          ? react.cloneElement(element, { key: item })
+          : element;
+      }),
+    );
   };
+  return new Proxy(native, {
+    get: (target, key) => (key === 'FlatList' ? FlatListMock : target[key]),
+  });
 });
 jest.mock('../src/components/AnswerPreviewList', () => ({
   AnswerPreviewList: () => null,
@@ -1277,7 +1287,11 @@ test('allows paging to another answer when the initial answer cannot be fetched'
   );
   await waitFor(() => expect(host.getByText('回答加载失败')).toBeOnTheScreen());
 
-  await act(() => mockSelectPage({ nativeEvent: { position: 1 } }));
+  await act(() =>
+    mockFlatListProps.onViewableItemsChanged?.({
+      viewableItems: [{ item: '85', isViewable: true }],
+    }),
+  );
 
   await waitFor(() =>
     expect(host.getByTestId('answer-body')).toHaveTextContent(

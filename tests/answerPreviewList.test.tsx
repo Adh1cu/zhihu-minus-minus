@@ -932,19 +932,11 @@ test.each(['collapse', 'hide'] as const)(
       host.queryByTestId('structured-toggle:cross-question-ad'),
     ).toBeNull();
     expect(host.getByTestId('structured-toggle:low-vote-answer')).toBeTruthy();
-    if (filterMode === 'collapse') {
-      await fireEvent.press(host.getByText('已折叠 1 条 · 知乎学堂课程卡片'));
-      expect(host.getByText('另一个问题')).toBeTruthy();
-      expect(
-        host.getByTestId('structured-toggle:cross-question-ad'),
-      ).toBeTruthy();
-      await fireEvent.press(host.getByText('已展开 1 条'));
-      expect(
-        host.queryByTestId('structured-toggle:cross-question-ad'),
-      ).toBeNull();
-    } else {
-      expect(host.queryByText(/已折叠/)).toBeNull();
-    }
+    // 知乎学堂课程卡片归类为广告，折叠模式下也静默隐藏，不显示折叠提示。
+    expect(host.queryByText(/已折叠/)).toBeNull();
+    expect(
+      host.queryByTestId('structured-toggle:cross-question-ad'),
+    ).toBeNull();
   },
 );
 
@@ -1008,12 +1000,8 @@ test.each([
       host.getByTestId('structured-toggle:next-same-question'),
     ).toBeTruthy();
     expect(Boolean(host.queryByTestId(bodyId))).toBe(!filtered);
-    if (filtered && settings.filterMode === 'collapse') {
-      await fireEvent.press(host.getByText(reason));
-      expect(host.getByTestId(bodyId)).toBeTruthy();
-    } else {
-      expect(host.queryByText(reason)).toBeNull();
-    }
+    // 插入回答归类为广告，折叠模式下也静默隐藏，不显示折叠提示。
+    expect(host.queryByText(reason)).toBeNull();
   },
 );
 
